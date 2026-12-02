@@ -2,6 +2,7 @@
 // 文件功能：提供全局设置和关于应用两个页面。
 // 文件用途：选择录制目录、修改停止热键，并查看当前应用版本。
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
@@ -86,7 +87,7 @@ namespace MacroPad
         }
 
         // 从运行中的程序集读取版本，避免关于页与发布包版本分开维护。
-        private static TabPage CreateAboutPage()
+        private TabPage CreateAboutPage()
         {
             var tab = new TabPage("关于应用") { BackColor = Color.White };
             var layout = Ui.PageLayout();
@@ -95,8 +96,67 @@ namespace MacroPad
             layout.Controls.Add(Ui.Label(product.Product, 19, true));
             layout.Controls.Add(Ui.Label("版本 " + appAssembly.GetName().Version.ToString(3), 10));
             layout.Controls.Add(Ui.Label("录制和回放鼠标轨迹、键盘宏和键鼠联合宏，支持鼠标连点。", 10));
+            var repository = new LinkLabel { Text = "GitHub 仓库", AutoSize = true, Font = Ui.BodyFont };
+            repository.LinkClicked += delegate { OpenLink(AppUpdate.Repository); };
+            var releases = new LinkLabel { Text = "GitHub 发布页", AutoSize = true, Font = Ui.BodyFont };
+            releases.LinkClicked += delegate { OpenLink(AppUpdate.ReleasePage); };
+            layout.Controls.Add(Ui.Row(repository, releases));
+            var updateStatus = Ui.Label("", 10);
+            updateStatus.MaximumSize = new Size(456, 0);
+            var check = Ui.Button("检查更新", true);
+            check.Click += delegate { CheckForUpdates(check, updateStatus, appAssembly.GetName().Version); };
+            layout.Controls.Add(Ui.Row(check));
+            layout.Controls.Add(updateStatus);
             tab.Controls.Add(layout);
             return tab;
+        }
+
+        // 在默认浏览器中打开应用固定的GitHub地址。
+        private void OpenLink(string address)
+        {
+            try { Process.Start(new ProcessStartInfo(address) { UseShellExecute = true }); }
+            catch (Exception error)
+            {
+                MessageBox.Show(this, error.Message, "无法打开链接", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        // 用户确认后才下载并安装，关闭对话框时放弃尚未开始安装的下载结果。
+        private async void CheckForUpdates(Button button, Label status, Version current)
+        {
+            button.Enabled = false;
+            status.Text = "正在检查更新…";
+            string staging = null;
+            try
+            {
+                Version latest = await AppUpdate.CheckLatestAsync();
+                if (IsDisposed || Disposing) return;
+                if (latest <= new Version(current.Major, current.Minor, current.Build))
+                {
+                    status.Text = "当前已是最新版本。";
+                    return;
+                }
+                status.Text = "发现新版本 " + latest.ToString(3);
+                if (MessageBox.Show(this, "更新到 " + latest.ToString(3) + " 并重启应用？已保存的录制和设置会保留。",
+                    "发现更新", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                    return;
+                status.Text = "正在下载并校验更新包…";
+                staging = await AppUpdate.PrepareAsync(latest);
+                if (IsDisposed || Disposing) return;
+                AppUpdate.BeginInstall(staging);
+                staging = null;
+                Application.Exit();
+            }
+            catch (Exception error)
+            {
+                if (!IsDisposed && !Disposing)
+                    status.Text = "更新未完成。" + error.GetBaseException().Message;
+            }
+            finally
+            {
+                if (staging != null) AppUpdate.CleanStaging(staging);
+                if (!IsDisposed && !Disposing) button.Enabled = true;
+            }
         }
 
         // 已存在的目录可直接浏览，也可在路径输入框填写即将创建的目录。

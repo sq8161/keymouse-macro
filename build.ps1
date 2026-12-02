@@ -24,21 +24,23 @@ if ($LASTEXITCODE -ne 0) { throw '核心库编译失败。' }
 $application = Join-Path $packageDirectory '键鼠宏操作.exe'
 $manifest = Join-Path $sourceDirectory 'app.manifest'
 $icon = Join-Path $PSScriptRoot 'assets\app-icon.ico'
-$uiSources = @((Join-Path $sourceDirectory 'Program.cs'), (Join-Path $sourceDirectory 'MacroViews.cs'), (Join-Path $sourceDirectory 'AppSettings.cs'), (Join-Path $sourceDirectory 'SettingsDialog.cs'))
-& $compiler @commonArguments /target:winexe /platform:anycpu "/out:$application" "/r:$coreLibrary" "/win32manifest:$manifest" "/win32icon:$icon" @uiSources
+$uiSources = @((Join-Path $sourceDirectory 'Program.cs'), (Join-Path $sourceDirectory 'MacroViews.cs'), (Join-Path $sourceDirectory 'AppSettings.cs'), (Join-Path $sourceDirectory 'SettingsDialog.cs'), (Join-Path $sourceDirectory 'AppUpdate.cs'), (Join-Path $sourceDirectory 'UpdateInstaller.cs'))
+& $compiler @commonArguments /target:winexe /platform:anycpu /r:System.Net.Http.dll /r:System.IO.Compression.dll "/out:$application" "/r:$coreLibrary" "/win32manifest:$manifest" "/win32icon:$icon" @uiSources
 if ($LASTEXITCODE -ne 0) { throw '桌面应用编译失败。' }
 
 Copy-Item -LiteralPath (Join-Path $sourceDirectory 'app.config') -Destination ($application + '.config') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '使用说明.txt') -Destination $packageDirectory -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination $packageDirectory -Force
-$archive = Join-Path $outputDirectory '键鼠宏操作-1.3.1-Windows.zip'
+Copy-Item -LiteralPath $icon -Destination (Join-Path $packageDirectory 'app-icon.ico') -Force
+$version = [Reflection.AssemblyName]::GetAssemblyName($application).Version.ToString(3)
+$archive = Join-Path $outputDirectory "keymouse-macro-$version-windows.zip"
 $pendingArchive = $archive + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 try {
     # 只打包发布文件，避免把本地录制和设置带入ZIP。
     $zip = [System.IO.Compression.ZipFile]::Open($pendingArchive, [System.IO.Compression.ZipArchiveMode]::Create)
     try {
-        foreach ($relativePath in @('键鼠宏操作.exe', '键鼠宏操作.exe.config', '使用说明.txt', 'LICENSE', 'runtime/MacroPad.Core.dll')) {
+        foreach ($relativePath in @('键鼠宏操作.exe', '键鼠宏操作.exe.config', '使用说明.txt', 'LICENSE', 'app-icon.ico', 'runtime/MacroPad.Core.dll')) {
             $sourceFile = Join-Path $packageDirectory $relativePath
             [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $sourceFile, "键鼠宏操作/$relativePath") | Out-Null
         }
@@ -48,4 +50,7 @@ try {
     Move-Item -LiteralPath $pendingArchive -Destination $archive -Force
 }
 finally { [System.IO.File]::Delete($pendingArchive) }
-Get-Item -LiteralPath $archive | Select-Object FullName, Length
+$checksum = $archive + '.sha256'
+$hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+Set-Content -LiteralPath $checksum -Value ($hash + '  ' + [IO.Path]::GetFileName($archive)) -Encoding Ascii
+Get-Item -LiteralPath $archive, $checksum | Select-Object FullName, Length

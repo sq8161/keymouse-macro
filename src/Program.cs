@@ -13,29 +13,54 @@ using MacroPad.Core;
 [assembly: System.Reflection.AssemblyProduct("键鼠宏操作")]
 [assembly: System.Reflection.AssemblyTitle("键鼠宏操作")]
 [assembly: System.Reflection.AssemblyDescription("鼠标连点、键鼠联合录制与宏回放")]
-[assembly: System.Reflection.AssemblyVersion("1.3.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.3.2.0")]
 
 namespace MacroPad
 {
     internal static class Program
     {
+        internal const string InstanceMutex = "Local\\MacroPad.KeyMouse.8FB48730";
+
         // 启用窗口样式并限定同一会话最多运行一个实例，避免录制库被并发覆盖。
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "--apply-update")
+            {
+                UpdateInstaller.Run(args);
+                return;
+            }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             bool firstInstance;
-            using (var instance = new Mutex(true, "Local\\MacroPad.KeyMouse.8FB48730", out firstInstance))
+            using (var instance = new Mutex(true, InstanceMutex, out firstInstance))
             {
                 if (!firstInstance)
                 {
                     MessageBox.Show("键鼠宏操作已在运行。", "键鼠宏操作", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
+                if (args.Length == 3 && args[0] == "--cleanup-update")
+                    Task.Run(() => CleanUpdateCache(args));
                 try { Application.Run(new MainWindow()); }
                 finally { instance.ReleaseMutex(); }
             }
+        }
+
+        // 更新进程退出后清理临时文件，清理过程不阻塞主界面启动。
+        private static void CleanUpdateCache(string[] args)
+        {
+            int helper;
+            if (!int.TryParse(args[1], out helper) || helper <= 0)
+                return;
+            try
+            {
+                UpdateInstaller.WaitForExit(helper);
+                AppUpdate.CleanStaging(args[2]);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (ArgumentException) { }
         }
     }
 
