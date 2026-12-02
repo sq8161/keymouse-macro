@@ -1,0 +1,9 @@
+/out/
+.vs/
+bin/
+obj/
+record/
+settings.xml
+宏记录.xml
+联合宏记录.xml
+*.tmp
