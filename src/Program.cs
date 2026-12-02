@@ -13,7 +13,7 @@ using MacroPad.Core;
 [assembly: System.Reflection.AssemblyProduct("键鼠宏操作")]
 [assembly: System.Reflection.AssemblyTitle("键鼠宏操作")]
 [assembly: System.Reflection.AssemblyDescription("鼠标连点、键鼠联合录制与宏回放")]
-[assembly: System.Reflection.AssemblyVersion("1.3.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.3.3.0")]
 
 namespace MacroPad
 {

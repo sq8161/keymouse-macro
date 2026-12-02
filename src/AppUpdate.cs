@@ -8,6 +8,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -28,18 +29,21 @@ namespace MacroPad
             "键鼠宏操作.exe.config", "runtime/MacroPad.Core.dll", "使用说明.txt", "LICENSE", "app-icon.ico", ExecutableName
         };
 
-        // 读取GitHub最新正式版的跳转地址，避免匿名REST API的请求额度影响检查更新。
+        // 每次检查获取新的跳转地址，避免匿名API额度和GitHub缓存影响版本结果。
         internal static async Task<Version> CheckLatestAsync()
         {
             using (var client = CreateClient())
-            using (var request = new HttpRequestMessage(HttpMethod.Head, ReleasePage))
-            using (HttpResponseMessage response = await client.SendAsync(request).ConfigureAwait(false))
+            using (var request = new HttpRequestMessage(HttpMethod.Head, ReleasePage + "?check=" + Guid.NewGuid().ToString("N")))
             {
-                if (response.Headers.Location == null || (response.StatusCode != HttpStatusCode.Redirect &&
-                    response.StatusCode != HttpStatusCode.MovedPermanently && response.StatusCode != HttpStatusCode.TemporaryRedirect &&
-                    (int)response.StatusCode != 308))
-                    throw new IOException("GitHub未返回最新正式版，HTTP状态码为" + (int)response.StatusCode + "。");
-                return ParseReleaseVersion(new Uri(new Uri(ReleasePage), response.Headers.Location));
+                request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+                using (HttpResponseMessage response = await client.SendAsync(request).ConfigureAwait(false))
+                {
+                    if (response.Headers.Location == null || (response.StatusCode != HttpStatusCode.Redirect &&
+                        response.StatusCode != HttpStatusCode.MovedPermanently && response.StatusCode != HttpStatusCode.TemporaryRedirect &&
+                        (int)response.StatusCode != 308))
+                        throw new IOException("GitHub未返回最新正式版，HTTP状态码为" + (int)response.StatusCode + "。");
+                    return ParseReleaseVersion(new Uri(new Uri(ReleasePage), response.Headers.Location));
+                }
             }
         }
 
